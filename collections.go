@@ -936,6 +936,7 @@ func handleViewCollection(app *App, w http.ResponseWriter, r *http.Request) erro
 	}
 
 	coll.Posts, _ = app.db.GetPosts(app.cfg, c, page, cr.isCollOwner, false, false, "")
+	attachCommentCounts(app, coll.Posts)
 
 	// Serve collection
 	displayPage := CollectionPage{
@@ -1081,6 +1082,7 @@ func handleViewCollectionTag(app *App, w http.ResponseWriter, r *http.Request) e
 	}
 
 	coll.Posts, _ = app.db.GetPostsTagged(app.cfg, c, tag, page, cr.isCollOwner)
+	attachCommentCounts(app, coll.Posts)
 	if coll.Posts != nil && len(*coll.Posts) == 0 {
 		return ErrCollectionPageNotFound
 	}
@@ -1179,6 +1181,7 @@ func handleViewCollectionLang(app *App, w http.ResponseWriter, r *http.Request) 
 	}
 
 	coll.Posts, _ = app.db.GetLangPosts(app.cfg, c, lang, page, cr.isCollOwner)
+	attachCommentCounts(app, coll.Posts)
 	if err != nil {
 		return ErrCollectionPageNotFound
 	}

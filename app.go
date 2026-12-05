@@ -441,6 +441,9 @@ func Initialize(apper Apper, debug bool) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect to DB: %s", err)
 	}
+	if err = ensureCommentsTable(apper.App().db); err != nil {
+		return nil, fmt.Errorf("comments table: %s", err)
+	}
 
 	initActivityPub(apper.App())
 

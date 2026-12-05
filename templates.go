@@ -81,6 +81,9 @@ func initTemplate(parentDir, name string) {
 	if name == "collection" || name == "collection-tags" || name == "collection-archive" || name == "collection-post" || name == "post" || name == "chorus-collection" || name == "chorus-collection-post" {
 		files = append(files, filepath.Join(parentDir, templatesDir, "include", "post-render.tmpl"))
 	}
+	if name == "collection-post" {
+		files = append(files, filepath.Join(parentDir, templatesDir, "include", "comments.tmpl"))
+	}
 	templates[name] = template.Must(template.New("").Funcs(funcMap).ParseFiles(files...))
 }
 

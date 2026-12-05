@@ -141,6 +141,8 @@ type (
 		IsOwner     bool           `json:"-"`
 		URL         string         `json:"url,omitempty"`
 		Collection  *CollectionObj `json:"collection,omitempty"`
+
+		CommentCount int `json:"-"` // comments.go
 	}
 
 	CollectionPostPage struct {
@@ -157,6 +159,12 @@ type (
 		IsAdmin         bool
 		CanInvite       bool
 		Silenced        bool
+
+		// Comments (comments.go)
+		Comments     []CommentView
+		CanComment   bool
+		CommentToken string
+		ReturnPath   string
 
 		// Helper field for Chorus mode
 		CollAlias string
@@ -1677,6 +1685,14 @@ Are you sure it was ever here?` + shortCodeNoSig,
 		}
 		tp.IsAdmin = u != nil && u.IsAdmin()
 		tp.CanInvite = canUserInvite(app.cfg, tp.IsAdmin)
+		if postFound {
+			tp.Comments = commentsForPage(app, u, p)
+			tp.CanComment = canCommentOn(u, c)
+			if tp.CanComment {
+				tp.CommentToken = commentToken(app, u.ID, "post:"+p.ID)
+			}
+			tp.ReturnPath = r.URL.Path
+		}
 		tp.PinnedPosts, _ = app.db.GetPinnedPosts(coll, p.IsOwner)
 		tp.IsPinned = len(*tp.PinnedPosts) > 0 && PostsContains(tp.PinnedPosts, p)
 		tp.Monetization = coll.Monetization

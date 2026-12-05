@@ -1,0 +1,68 @@
+{{define "comments"}}
+<style type="text/css">
+#comments { max-width: 40rem; margin: 2em auto 0; padding: 0 2rem 2em; font-family: "Open Sans", "Segoe UI", Tahoma, Arial, sans-serif; }
+#comments h3 { font-size: 1.1em; font-weight: normal; color: #666; border-top: 1px solid #ddd; padding-top: 1.5em; margin: 0 0 1em; }
+#comments .comment { margin: 0 0 1.5em; }
+#comments .comment-meta { font-size: 0.86em; color: #888; margin-bottom: 0.25em; }
+#comments .comment-meta strong { color: #333; }
+#comments .comment-meta a { color: #888; }
+#comments .comment-body { font-size: 1em; line-height: 1.5; word-wrap: break-word; }
+#comments .comment-body p { margin: 0.4em 0; }
+#comments .comment-body pre { padding: 0.5em; font-size: 0.9em; }
+#comments .comment-actions { font-size: 0.86em; margin-top: 0.25em; }
+#comments .comment-actions details { display: inline-block; vertical-align: top; }
+#comments .comment-actions details[open] { display: block; }
+#comments .comment-actions summary { cursor: pointer; color: #888; list-style: none; display: inline; }
+#comments .comment-actions summary::-webkit-details-marker { display: none; }
+#comments .comment-actions summary:hover { color: #333; }
+#comments .comment-actions form.inline { display: inline; }
+#comments button.link { background: none; border: none; padding: 0; margin: 0 0 0 0.75em; color: #888; cursor: pointer; font: inherit; }
+#comments button.link:hover { color: #c00; }
+#comments textarea { width: 100%; box-sizing: border-box; min-height: 6em; font-family: inherit; font-size: 1em; padding: 0.5em; border: 1px solid #ccc; border-radius: 0.25em; white-space: pre-wrap; }
+#comments .new-comment { margin-top: 1.5em; }
+#comments .form-row { margin-top: 0.5em; display: flex; align-items: center; justify-content: space-between; font-size: 0.86em; color: #888; }
+#comments input[type=submit] { font-size: 0.95em; padding: 0.4em 1em; cursor: pointer; }
+#comments .none { color: #888; font-style: italic; }
+</style>
+<section id="comments">
+	<h3>{{if .Comments}}{{len .Comments}} {{if eq (len .Comments) 1}}comment{{else}}comments{{end}}{{else}}Comments{{end}}</h3>
+	{{range .Comments}}
+	<div class="comment" id="comment-{{.ID}}">
+		<div class="comment-meta"><strong>{{.Username}}</strong> · <a href="#comment-{{.ID}}"><time datetime="{{.Created8601}}">{{.DisplayDate}}</time></a>{{if .Edited}} · edited{{end}}</div>
+		<div class="comment-body">{{.HTMLBody}}</div>
+		{{if or .CanEdit .CanDelete}}
+		<div class="comment-actions">
+			{{if .CanEdit}}
+			<details>
+				<summary>Edit</summary>
+				<form method="post" action="/api/comments/{{.ID}}/edit">
+					<input type="hidden" name="token" value="{{.Token}}">
+					<input type="hidden" name="return" value="{{$.ReturnPath}}">
+					<textarea name="body" required maxlength="10000">{{.Body}}</textarea>
+					<div class="form-row"><span>Markdown works.</span><input type="submit" value="Save"></div>
+				</form>
+			</details>
+			{{end}}
+			{{if .CanDelete}}
+			<form class="inline" method="post" action="/api/comments/{{.ID}}/delete" onsubmit="return confirm('Delete this comment?')">
+				<input type="hidden" name="token" value="{{.Token}}">
+				<input type="hidden" name="return" value="{{$.ReturnPath}}">
+				<button type="submit" class="link">Delete</button>
+			</form>
+			{{end}}
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	{{if .CanComment}}<p class="none">No comments yet.</p>{{end}}
+	{{end}}
+	{{if .CanComment}}
+	<form class="new-comment" method="post" action="/api/posts/{{.ID}}/comments">
+		<input type="hidden" name="token" value="{{.CommentToken}}">
+		<input type="hidden" name="return" value="{{.ReturnPath}}">
+		<textarea name="body" required maxlength="10000" placeholder="Write a comment…"></textarea>
+		<div class="form-row"><span>Markdown works.</span><input type="submit" value="Comment"></div>
+	</form>
+	{{end}}
+</section>
+{{end}}
