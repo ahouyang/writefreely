@@ -19,6 +19,62 @@
 </p>
 &nbsp;
 
+## About this fork: comments on posts
+
+This is a fork of [WriteFreely](https://github.com/writefreely/writefreely) 0.17.3. It adds
+**comments under blog posts** for signed-in members of the instance. The `home` branch is upstream
+plus these changes; everything else is unchanged.
+
+**What members get**
+
+- A comments section under each post. Comments are flat (no replies) and written in Markdown.
+- The author of a comment can edit it at any time; it's then marked "edited".
+- A comment can be deleted by its author, the post's author, or the instance admin.
+- On private or password-protected blogs, only the blog's owner can comment.
+- Blog front pages and tag pages show "N comments" under each post.
+- There are no notifications, and comments aren't sent over ActivityPub.
+
+**How it works**
+
+- **Code:** almost all of it is in `comments.go` and `templates/include/comments.tmpl`. Small
+  hooks connect it to the rest:
+  - `routes.go`: the routes
+  - `posts.go`: loads comments for the post page
+  - `collections.go`: counts comments for post lists
+  - `templates.go`, `collection-post.tmpl` and `include/posts.tmpl`: the templates
+  - `app.go`: creates the table at startup
+- **Database:** one table, `comments`: id, post_id, owner_id, body, created, updated.
+  - It's created with `CREATE TABLE IF NOT EXISTS` when the app starts, not as a numbered
+    migration. That way upstream's future migrations can't collide with it, and stock WriteFreely
+    still runs on the same database (it ignores the table).
+  - Both SQLite and MySQL are supported.
+- **Routes:** each requires a signed-in session.
+  - `POST /api/posts/{id}/comments`: create
+  - `POST /api/comments/{id}/edit`: edit
+  - `POST /api/comments/{id}/delete`: delete
+- **Pages:** these are plain HTML forms that work without JavaScript. Editing uses a
+  `<details>` box, and after an action the browser is sent back to the post.
+- **Safety:**
+  - Comment bodies are rendered with the same Markdown sanitiser as posts.
+  - Each form carries a token: an HMAC-SHA256 of the user and the target, keyed with the
+    instance's CSRF key.
+  - The redirect after an action only goes to a path on the same site.
+  - Comments are at most 10,000 characters, and a member can post at most 10 a minute.
+- **Tests:** `comments_test.go` covers database access, permissions, tokens, the rate limit and
+  input checks. To run them:
+
+  ```bash
+  go test -tags "netgo sqlite" -vet=off -run "Comment|SafeReturn" .
+  ```
+
+- **Building:** `deploy/` has a Dockerfile that builds an image laid out like
+  `algernon/writefreely`. See `deploy/README.md`.
+
+To upgrade, merge the next upstream release tag into `home`. Conflicts, if any, should be limited
+to the hook files above.
+
+---
+
 WriteFreely is a clean, minimalist publishing platform made for writers. Start a blog, share knowledge within your organization, or build a community around the shared act of writing.
 
 ![Screenshot of the Reader view of a WriteFreely instance, pen.writefree.ly.](https://files.writefreely.org/img/screens/pen-reader.png)
