@@ -500,7 +500,8 @@
 			selBtn.textContent = '💬 Comment';
 			selBtn.className = '';
 		}
-		selBtn.style.top = (rect.bottom + root.pageYOffset + 6) + 'px';
+		// Phones: below the selection and its drag handles, away from the phone's own menu (above).
+		selBtn.style.top = (rect.bottom + root.pageYOffset + (touch ? 30 : 6)) + 'px';
 		selBtn.style.left = Math.max(4, Math.min(rect.right + root.pageXOffset - 40, doc.documentElement.clientWidth - selBtn.offsetWidth - 8)) + 'px';
 	}
 
@@ -616,17 +617,42 @@
 
 		// Keep the selection when pressing the button.
 		selBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-		selBtn.addEventListener('click', function () {
+		function useSelection() {
 			if (!pendingAnchor) { hideSelBtn(); return; }
 			var t = newOrExisting(pendingAnchor);
+			pendingAnchor = null;
 			var sel = root.getSelection();
 			if (sel) sel.removeAllRanges();
+			hideSelBtn();
+			hideParaBtn();
 			showThread(t, true);
-		});
+		}
+		selBtn.addEventListener('click', useSelection);
+		// Phones: a tap would clear the selection before "click", so act on the touch itself.
+		selBtn.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+		selBtn.addEventListener('touchend', function (e) { e.preventDefault(); useSelection(); });
 		paraBtn.addEventListener('click', function () {
 			var a = wholeBlockAnchor(parseInt(paraBtn.getAttribute('data-block'), 10));
 			if (a) showThread(newOrExisting(a), true);
 		});
+
+		if (touch) {
+			// Phones: show the Comment button once the selection has stopped changing.
+			var selTimer = null;
+			doc.addEventListener('selectionchange', function () {
+				clearTimeout(selTimer);
+				var sel = root.getSelection();
+				if (!sel || sel.isCollapsed) {
+					// Hide a little later, so a tap on the button still finds it.
+					selTimer = setTimeout(function () {
+						var s2 = root.getSelection();
+						if (!s2 || s2.isCollapsed) { hideSelBtn(); pendingAnchor = null; }
+					}, 400);
+					return;
+				}
+				selTimer = setTimeout(function () { hideParaBtn(); onSelectionDone(); }, 350);
+			});
+		}
 
 		if (!touch) {
 			doc.addEventListener('mouseup', function (e) {
