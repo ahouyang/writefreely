@@ -69,6 +69,11 @@ func TestCommentAnchorFromForm(t *testing.T) {
 	if err != nil || a == nil || a.Quote != "the lighthouse was dark" || a.Prefix != "At night " || a.Suffix != ", and" || a.Block != 3 {
 		t.Fatalf("anchor: %+v, %v", a, err)
 	}
+	// Context keeps its edge spaces (collapsed), so it still lines up with the text around the quote.
+	a, err = anchorForm(t, url.Values{"anchor_quote": {"dark"}, "anchor_prefix": {"was  "}, "anchor_suffix": {"\n that night"}})
+	if err != nil || a.Prefix != "was " || a.Suffix != " that night" {
+		t.Fatalf("context spaces: %+v, %v", a, err)
+	}
 
 	// Limits.
 	_, err = anchorForm(t, url.Values{"anchor_quote": {strings.Repeat("é", maxAnchorQuoteLen)}})
@@ -233,7 +238,7 @@ func TestCreateCommentHandlerAnchors(t *testing.T) {
 
 	// A passage comment, across emphasis and a line break.
 	err := post(reader, "pubpost", url.Values{"body": {"Nice"}, "anchor_quote": {"lighthouse was dark that night"},
-		"anchor_prefix": {"The "}, "anchor_suffix": {"."}, "anchor_block": {"0"}})
+		"anchor_prefix": {"The "}, "anchor_suffix": {". Second"}, "anchor_block": {"0"}})
 	wantStatus(t, err, 302, "passage comment")
 	if he, _ := err.(impart.HTTPError); !strings.HasPrefix(he.Message, "/pub/post#comment-") {
 		t.Errorf("redirect: %q", he.Message)
@@ -259,7 +264,7 @@ func TestCreateCommentHandlerAnchors(t *testing.T) {
 	if len(cs) != 3 {
 		t.Fatalf("want 3 stored comments, got %+v", cs)
 	}
-	if a := cs[0].Anchor; a == nil || a.Quote != "lighthouse was dark that night" || a.Prefix != "The " || a.Suffix != "." || a.Block != 0 {
+	if a := cs[0].Anchor; a == nil || a.Quote != "lighthouse was dark that night" || a.Prefix != "The " || a.Suffix != ". Second" || a.Block != 0 {
 		t.Errorf("passage anchor: %+v", a)
 	}
 	if cs[1].Anchor == nil || cs[1].Anchor.Quote != "Signed, Author" {

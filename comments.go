@@ -415,9 +415,16 @@ var (
 	annotTagReg      = regexp.MustCompile(`<[^>]*>`)
 )
 
-// annotNormalize collapses every run of whitespace to one space. The browser does the same to the
-// text it quotes and searches, so quotes match whatever line breaks the HTML has.
+// annotNormalize collapses every run of whitespace to one space and drops leading whitespace. The
+// browser does the same to the text it quotes and searches, so quotes match whatever line breaks
+// the HTML has.
 func annotNormalize(s string) string {
+	return collapseSpace(s, false)
+}
+
+// collapseSpace collapses whitespace runs to one space; keepLead keeps a leading one (a passage's
+// suffix usually starts with a space, and that's part of its context).
+func collapseSpace(s string, keepLead bool) string {
 	var b strings.Builder
 	space := false
 	for _, r := range s {
@@ -425,13 +432,13 @@ func annotNormalize(s string) string {
 			space = true
 			continue
 		}
-		if space && b.Len() > 0 {
+		if space && (b.Len() > 0 || keepLead) {
 			b.WriteByte(' ')
 		}
 		space = false
 		b.WriteRune(r)
 	}
-	if space && b.Len() > 0 {
+	if space && (b.Len() > 0 || keepLead) {
 		b.WriteByte(' ')
 	}
 	return b.String()
@@ -460,8 +467,8 @@ func commentAnchorFromForm(r *http.Request) (*CommentAnchor, error) {
 	}
 	a := &CommentAnchor{
 		Quote:  quote,
-		Prefix: annotNormalize(r.FormValue("anchor_prefix")),
-		Suffix: annotNormalize(r.FormValue("anchor_suffix")),
+		Prefix: collapseSpace(r.FormValue("anchor_prefix"), true),
+		Suffix: collapseSpace(r.FormValue("anchor_suffix"), true),
 	}
 	if utf8.RuneCountInString(a.Prefix) > maxAnchorContextLen || utf8.RuneCountInString(a.Suffix) > maxAnchorContextLen {
 		return nil, badAnchor("The passage's surrounding text is too long.")
