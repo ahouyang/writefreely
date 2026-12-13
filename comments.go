@@ -12,6 +12,13 @@
  *
  * Forms work without JavaScript. Each form carries a token (an HMAC of the user and the target,
  * keyed with the instance's CSRF key) because the post page isn't behind the CSRF middleware.
+ *
+ * Passage comments: a comment can be about a passage of the post instead of the whole post. It
+ * stores what was quoted, not where (a W3C "text quote selector"): the quoted text, up to 64
+ * characters before and after it, and the index of the paragraph it was in. The browser
+ * (static/js/inline-comments.js) finds the passage again after edits; the post's HTML is never
+ * changed. The four anchor columns are added at startup like the table itself; NULL means an
+ * ordinary whole-post comment.
  */
 
 package writefreely
@@ -22,23 +29,42 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"html/template"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gorilla/mux"
 	"github.com/writeas/impart"
 	"github.com/writeas/web-core/log"
+	"github.com/writefreely/writefreely/config"
 )
 
 const (
 	maxCommentLen        = 10000
 	commentsPerMinute    = 10
 	commentDisplayFormat = "January 2, 2006 at 3:04 PM"
+
+	maxAnchorQuoteLen   = 4000 // characters; enough for a long paragraph
+	maxAnchorContextLen = 64   // characters of prefix/suffix
+	maxAnchorBlock      = 100000
+	quoteShortLen       = 160 // how much of the quote the bottom list shows
 )
+
+// CommentAnchor is the passage a comment is about (nil for a whole-post comment). Text is stored
+// whitespace-normalised (see annotNormalize).
+type CommentAnchor struct {
+	Quote  string
+	Prefix string
+	Suffix string
+	Block  int
+}
 
 type Comment struct {
 	ID       int64
@@ -48,6 +74,31 @@ type Comment struct {
 	Body     string
 	Created  time.Time
 	Updated  sql.NullTime
+	Anchor   *CommentAnchor
+}
+
+// QuoteShort is the start of the quoted passage, for the bottom list.
+func (c Comment) QuoteShort() string {
+	if c.Anchor == nil {
+		return ""
+	}
+	r := []rune(c.Anchor.Quote)
+	if len(r) <= quoteShortLen {
+		return c.Anchor.Quote
+	}
+	return strings.TrimSpace(string(r[:quoteShortLen])) + "…"
+}
+
+type nullableAnchor struct {
+	quote, prefix, suffix sql.NullString
+	block                 sql.NullInt64
+}
+
+func (n nullableAnchor) anchor() *CommentAnchor {
+	if !n.quote.Valid || n.quote.String == "" {
+		return nil
+	}
+	return &CommentAnchor{Quote: n.quote.String, Prefix: n.prefix.String, Suffix: n.suffix.String, Block: int(n.block.Int64)}
 }
 
 // CommentView is a comment as shown on a post page, for the person viewing it.
@@ -81,20 +132,81 @@ func ensureCommentsTable(db *datastore) error {
 		return err
 	}
 	if db.driverName == driverSQLite {
-		_, err := db.Exec("CREATE INDEX IF NOT EXISTS comments_post_created ON comments (post_id, created)")
+		if _, err := db.Exec("CREATE INDEX IF NOT EXISTS comments_post_created ON comments (post_id, created)"); err != nil {
+			return err
+		}
+	} else {
+		var n int
+		db.QueryRow("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'comments' AND index_name = 'comments_post_created'").Scan(&n)
+		if n == 0 {
+			if _, err := db.Exec("CREATE INDEX comments_post_created ON comments (post_id, created)"); err != nil {
+				return err
+			}
+		}
+	}
+	return ensureCommentAnchorColumns(db)
+}
+
+// ensureCommentAnchorColumns adds the passage-comment columns if they're missing (databases that
+// had comments before passage comments existed).
+func ensureCommentAnchorColumns(db *datastore) error {
+	have, err := commentColumns(db)
+	if err != nil {
 		return err
 	}
-	var n int
-	db.QueryRow("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'comments' AND index_name = 'comments_post_created'").Scan(&n)
-	if n == 0 {
-		_, err := db.Exec("CREATE INDEX comments_post_created ON comments (post_id, created)")
-		return err
+	for _, col := range []struct{ name, def string }{
+		{"anchor_quote", "TEXT NULL"},
+		{"anchor_prefix", "VARCHAR(64) NULL"},
+		{"anchor_suffix", "VARCHAR(64) NULL"},
+		{"anchor_block", "INT NULL"},
+	} {
+		if have[col.name] {
+			continue
+		}
+		if _, err := db.Exec("ALTER TABLE comments ADD COLUMN " + col.name + " " + col.def); err != nil {
+			return fmt.Errorf("add comments.%s: %v", col.name, err)
+		}
 	}
 	return nil
 }
 
+func commentColumns(db *datastore) (map[string]bool, error) {
+	have := map[string]bool{}
+	if db.driverName == driverSQLite {
+		rows, err := db.Query("PRAGMA table_info(comments)")
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var cid, notNull, pk int
+			var name, typ string
+			var dflt interface{}
+			if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+				return nil, err
+			}
+			have[strings.ToLower(name)] = true
+		}
+		return have, rows.Err()
+	}
+	rows, err := db.Query("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'comments'")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		have[strings.ToLower(name)] = true
+	}
+	return have, rows.Err()
+}
+
 func (db *datastore) GetComments(postID string) ([]Comment, error) {
-	rows, err := db.Query(`SELECT c.id, c.post_id, c.owner_id, COALESCE(u.username, ''), c.body, c.created, c.updated
+	rows, err := db.Query(`SELECT c.id, c.post_id, c.owner_id, COALESCE(u.username, ''), c.body, c.created, c.updated,
+		c.anchor_quote, c.anchor_prefix, c.anchor_suffix, c.anchor_block
 		FROM comments c LEFT JOIN users u ON u.id = c.owner_id
 		WHERE c.post_id = ? ORDER BY c.created, c.id`, postID)
 	if err != nil {
@@ -104,9 +216,12 @@ func (db *datastore) GetComments(postID string) ([]Comment, error) {
 	var out []Comment
 	for rows.Next() {
 		var c Comment
-		if err := rows.Scan(&c.ID, &c.PostID, &c.OwnerID, &c.Username, &c.Body, &c.Created, &c.Updated); err != nil {
+		var a nullableAnchor
+		if err := rows.Scan(&c.ID, &c.PostID, &c.OwnerID, &c.Username, &c.Body, &c.Created, &c.Updated,
+			&a.quote, &a.prefix, &a.suffix, &a.block); err != nil {
 			return nil, err
 		}
+		c.Anchor = a.anchor()
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -114,17 +229,33 @@ func (db *datastore) GetComments(postID string) ([]Comment, error) {
 
 func (db *datastore) GetComment(id int64) (*Comment, error) {
 	var c Comment
-	err := db.QueryRow("SELECT id, post_id, owner_id, body, created, updated FROM comments WHERE id = ?", id).
-		Scan(&c.ID, &c.PostID, &c.OwnerID, &c.Body, &c.Created, &c.Updated)
+	var a nullableAnchor
+	err := db.QueryRow("SELECT id, post_id, owner_id, body, created, updated, anchor_quote, anchor_prefix, anchor_suffix, anchor_block FROM comments WHERE id = ?", id).
+		Scan(&c.ID, &c.PostID, &c.OwnerID, &c.Body, &c.Created, &c.Updated, &a.quote, &a.prefix, &a.suffix, &a.block)
 	if err != nil {
 		return nil, err
 	}
+	c.Anchor = a.anchor()
 	return &c, nil
 }
 
+// CreateComment adds a whole-post comment.
 func (db *datastore) CreateComment(postID string, ownerID int64, body string) (int64, error) {
-	res, err := db.Exec("INSERT INTO comments (post_id, owner_id, body, created) VALUES (?, ?, ?, ?)",
-		postID, ownerID, body, time.Now().UTC())
+	return db.CreateAnchoredComment(postID, ownerID, body, nil)
+}
+
+// CreateAnchoredComment adds a comment on a passage (or on the whole post if a is nil).
+func (db *datastore) CreateAnchoredComment(postID string, ownerID int64, body string, a *CommentAnchor) (int64, error) {
+	var quote, prefix, suffix sql.NullString
+	var block sql.NullInt64
+	if a != nil {
+		quote = sql.NullString{String: a.Quote, Valid: true}
+		prefix = sql.NullString{String: a.Prefix, Valid: true}
+		suffix = sql.NullString{String: a.Suffix, Valid: true}
+		block = sql.NullInt64{Int64: int64(a.Block), Valid: true}
+	}
+	res, err := db.Exec("INSERT INTO comments (post_id, owner_id, body, created, anchor_quote, anchor_prefix, anchor_suffix, anchor_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		postID, ownerID, body, time.Now().UTC(), quote, prefix, suffix, block)
 	if err != nil {
 		return 0, err
 	}
@@ -275,6 +406,92 @@ func attachCommentCounts(app *App, posts *[]PublicPost) {
 	}
 }
 
+// ─── Passage anchors ─────────────────────────────────────────────────────────
+
+var (
+	// Tags that start a new block of text (or a line break) become a space; other tags vanish, as
+	// they do in the browser's text of a paragraph.
+	annotBreakTagReg = regexp.MustCompile(`(?i)<(?:br|hr|img|/?(?:p|h[1-6]|li|ul|ol|blockquote|pre|div|table|thead|tbody|tr|td|th|dl|dt|dd|figure|figcaption|iframe|section|article))\b[^>]*>`)
+	annotTagReg      = regexp.MustCompile(`<[^>]*>`)
+)
+
+// annotNormalize collapses every run of whitespace to one space. The browser does the same to the
+// text it quotes and searches, so quotes match whatever line breaks the HTML has.
+func annotNormalize(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			space = true
+			continue
+		}
+		if space && b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	if space && b.Len() > 0 {
+		b.WriteByte(' ')
+	}
+	return b.String()
+}
+
+// annotText is the visible text of rendered post HTML, normalised like annotNormalize.
+func annotText(postHTML string) string {
+	t := annotBreakTagReg.ReplaceAllString(postHTML, " ")
+	t = annotTagReg.ReplaceAllString(t, "")
+	return annotNormalize(html.UnescapeString(t))
+}
+
+func badAnchor(msg string) error {
+	return impart.HTTPError{Status: http.StatusBadRequest, Message: msg}
+}
+
+// commentAnchorFromForm reads the optional anchor fields. No quote means a whole-post comment
+// (nil, nil); the other fields are then ignored.
+func commentAnchorFromForm(r *http.Request) (*CommentAnchor, error) {
+	quote := strings.TrimSpace(annotNormalize(r.FormValue("anchor_quote")))
+	if quote == "" {
+		return nil, nil
+	}
+	if utf8.RuneCountInString(quote) > maxAnchorQuoteLen {
+		return nil, badAnchor(fmt.Sprintf("You can comment on at most %d characters of the post at once.", maxAnchorQuoteLen))
+	}
+	a := &CommentAnchor{
+		Quote:  quote,
+		Prefix: annotNormalize(r.FormValue("anchor_prefix")),
+		Suffix: annotNormalize(r.FormValue("anchor_suffix")),
+	}
+	if utf8.RuneCountInString(a.Prefix) > maxAnchorContextLen || utf8.RuneCountInString(a.Suffix) > maxAnchorContextLen {
+		return nil, badAnchor("The passage's surrounding text is too long.")
+	}
+	if b := strings.TrimSpace(r.FormValue("anchor_block")); b != "" {
+		n, err := strconv.Atoi(b)
+		if err != nil || n < 0 || n > maxAnchorBlock {
+			return nil, badAnchor("Invalid paragraph number.")
+		}
+		a.Block = n
+	}
+	return a, nil
+}
+
+// checkAnchorInPost makes sure the quoted passage is really in the post as readers see it (the
+// post's Markdown plus the blog's signature, rendered like the post page).
+func checkAnchorInPost(cfg *config.Config, collAlias, content, signature string, a *CommentAnchor) error {
+	if a == nil {
+		return nil
+	}
+	if signature != "" {
+		content += "\n\n" + signature
+	}
+	text := annotText(applyMarkdown([]byte(content), "/"+collAlias+"/", cfg))
+	if !strings.Contains(text, a.Quote) {
+		return badAnchor("The passage you commented on isn't in the post any more (it may have just been edited). Reload the page and try again.")
+	}
+	return nil
+}
+
 // ─── Handlers ────────────────────────────────────────────────────────────────
 
 // safeReturn keeps redirects on this site: a local path, else the home page.
@@ -306,7 +523,8 @@ func handleCreateComment(app *App, u *User, w http.ResponseWriter, r *http.Reque
 		return impart.HTTPError{Status: http.StatusForbidden, Message: "This form has expired. Go back, reload the page and try again."}
 	}
 	var collID sql.NullInt64
-	if err := app.db.QueryRow("SELECT collection_id FROM posts WHERE id = ?", postID).Scan(&collID); err != nil || !collID.Valid {
+	var content string
+	if err := app.db.QueryRow("SELECT collection_id, content FROM posts WHERE id = ?", postID).Scan(&collID, &content); err != nil || !collID.Valid {
 		return ErrPostNotFound
 	}
 	coll, err := app.db.GetCollectionByID(collID.Int64)
@@ -317,10 +535,17 @@ func handleCreateComment(app *App, u *User, w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		return err
 	}
+	anchor, err := commentAnchorFromForm(r)
+	if err != nil {
+		return err
+	}
+	if err := checkAnchorInPost(app.cfg, coll.Alias, content, coll.Signature, anchor); err != nil {
+		return err
+	}
 	if !commentRate.allow(u.ID, time.Now()) {
 		return impart.HTTPError{Status: http.StatusTooManyRequests, Message: "That's a lot of comments at once. Wait a minute and try again."}
 	}
-	id, err := app.db.CreateComment(postID, u.ID, body)
+	id, err := app.db.CreateAnchoredComment(postID, u.ID, body, anchor)
 	if err != nil {
 		log.Error("Unable to save comment: %v", err)
 		return impart.HTTPError{Status: http.StatusInternalServerError, Message: "Couldn't save your comment."}

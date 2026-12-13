@@ -43,6 +43,8 @@
 		<!-- Add highlighting logic -->
 		{{template "highlighting" .}}
 
+		{{if .IsFound}}{{template "inline-comments-head" .}}{{end}}
+
 	</head>
 	<body id="post">
 

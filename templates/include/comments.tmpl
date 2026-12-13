@@ -23,11 +23,18 @@
 #comments .form-row { margin-top: 0.5em; display: flex; align-items: center; justify-content: space-between; font-size: 0.86em; color: #888; }
 #comments input[type=submit] { font-size: 0.95em; padding: 0.4em 1em; cursor: pointer; }
 #comments .none { color: #888; font-style: italic; }
+#comments .comment-quote { font-size: 0.86em; color: #888; margin: 0 0 0.25em; }
+#comments .comment-quote a { color: #666; font-style: italic; text-decoration: none; border-bottom: 1px dotted #bbb; }
+#comments .comment-quote a:hover { color: #333; }
+#comments .annot-orphan { font-style: normal; }
+#comments .annot-orphaned .comment-quote a { border-bottom: none; cursor: default; }
 </style>
-<section id="comments">
+<button type="button" id="wf-comments-toggle" aria-pressed="true" title="Hide comments" aria-label="Hide comments"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v11H9l-4 4v-4H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path class="wf-toggle-slash" d="M3 3l18 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+<section id="comments" data-post="{{.ID}}"{{if .CanComment}} data-can-comment data-token="{{.CommentToken}}" data-return="{{.ReturnPath}}"{{end}}>
 	<h3>{{if .Comments}}{{len .Comments}} {{if eq (len .Comments) 1}}comment{{else}}comments{{end}}{{else}}Comments{{end}}</h3>
 	{{range .Comments}}
-	<div class="comment" id="comment-{{.ID}}">
+	<div class="comment" id="comment-{{.ID}}"{{with .Anchor}} data-quote="{{.Quote}}" data-prefix="{{.Prefix}}" data-suffix="{{.Suffix}}" data-block="{{.Block}}"{{end}}>
+		{{if .Anchor}}<div class="comment-quote">On: <a href="#comment-{{.ID}}">“{{.QuoteShort}}”</a><span class="annot-orphan" hidden> · on text that’s since changed</span></div>{{end}}
 		<div class="comment-meta"><strong>{{.Username}}</strong> · <a href="#comment-{{.ID}}"><time datetime="{{.Created8601}}">{{.DisplayDate}}</time></a>{{if .Edited}} · edited{{end}}</div>
 		<div class="comment-body">{{.HTMLBody}}</div>
 		{{if or .CanEdit .CanDelete}}
@@ -65,4 +72,56 @@
 	</form>
 	{{end}}
 </section>
+<script src="/js/inline-comments.js" defer></script>
+{{end}}
+
+{{/* In the post page's <head>: applies the clean-reading setting before anything is drawn, and
+     styles passage comments (static/js/inline-comments.js). */}}
+{{define "inline-comments-head"}}
+<script>(function(h){h.className+=' wf-js';try{if(localStorage.getItem('wf-comments')==='off')h.className+=' wf-comments-off'}catch(e){}})(document.documentElement);</script>
+<style type="text/css">
+mark.wf-annot { background: rgba(255, 200, 0, 0.22); color: inherit; cursor: pointer; border-radius: 2px; transition: background 0.2s; }
+mark.wf-annot.wf-active, mark.wf-annot:hover { background: rgba(255, 190, 0, 0.42); }
+mark.wf-annot.wf-annot-end::after { content: attr(data-count); display: inline-block; font: bold 0.62em/1.5 "Open Sans", "Segoe UI", Tahoma, Arial, sans-serif; color: #fff; background: #d4a100; border-radius: 0.8em; padding: 0 0.45em; margin-left: 0.2em; vertical-align: super; user-select: none; -webkit-user-select: none; }
+mark.wf-annot.wf-flash { animation: wf-flash 1.5s ease-out; }
+@keyframes wf-flash { 0%, 30% { background: rgba(255, 170, 0, 0.8); } 100% { background: rgba(255, 200, 0, 0.22); } }
+#wf-thread { position: absolute; z-index: 50; box-sizing: border-box; background: #fff; color: #333; border: 1px solid #ddd; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,0.12); padding: 0.8em 1em; font: 15px/1.45 "Open Sans", "Segoe UI", Tahoma, Arial, sans-serif; }
+#wf-thread[hidden] { display: none; }
+#wf-thread.wf-sheet { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 70vh; overflow-y: auto; border-radius: 12px 12px 0 0; border-bottom: none; box-shadow: 0 -4px 22px rgba(0,0,0,0.18); padding-bottom: calc(1em + env(safe-area-inset-bottom)); }
+html.wf-sheet-open body { padding-bottom: 50vh; }
+#wf-thread .wf-close { float: right; background: none; border: none; font-size: 1.4em; line-height: 1; color: #999; cursor: pointer; padding: 0 0 0 0.3em; }
+#wf-thread .wf-close:hover { color: #333; }
+#wf-thread .wf-thread-quote { margin: 0 0 0.8em; padding: 0 0 0 0.7em; border-left: 3px solid #e6c34d; color: #666; font-style: italic; font-size: 0.93em; max-height: 8em; overflow: hidden; }
+#wf-thread .comment { margin: 0 0 0.9em; }
+#wf-thread .comment-meta { font-size: 0.86em; color: #888; }
+#wf-thread .comment-meta strong { color: #333; }
+#wf-thread .comment-meta a { color: #888; }
+#wf-thread .comment-body p { margin: 0.3em 0; }
+#wf-thread .comment-actions { font-size: 0.86em; }
+#wf-thread .comment-actions details { display: inline-block; }
+#wf-thread .comment-actions details[open] { display: block; }
+#wf-thread .comment-actions summary { cursor: pointer; color: #888; list-style: none; display: inline; }
+#wf-thread .comment-actions summary::-webkit-details-marker { display: none; }
+#wf-thread .comment-actions form.inline { display: inline; }
+#wf-thread button.link { background: none; border: none; padding: 0; margin: 0 0 0 0.75em; color: #888; cursor: pointer; font: inherit; }
+#wf-thread textarea { width: 100%; box-sizing: border-box; min-height: 4.5em; font: inherit; padding: 0.4em; border: 1px solid #ccc; border-radius: 4px; }
+#wf-thread .form-row { margin-top: 0.4em; display: flex; align-items: center; justify-content: space-between; font-size: 0.8em; color: #999; }
+#wf-thread input[type=submit] { font-size: 1.05em; padding: 0.3em 0.9em; cursor: pointer; }
+#wf-sel-btn, #wf-para-btn { position: absolute; z-index: 60; font: 14px/1 "Open Sans", "Segoe UI", Tahoma, Arial, sans-serif; background: #333; color: #fff; border: none; border-radius: 4px; padding: 0.5em 0.8em; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+#wf-sel-btn.wf-sel-error { background: #fff; color: #a33; border: 1px solid #e0b4b4; cursor: default; }
+#wf-para-btn { background: #fff; color: #333; border: 1px solid #ddd; padding: 0.35em 0.45em; font-size: 18px; border-radius: 50%; }
+#wf-sel-btn[hidden], #wf-para-btn[hidden] { display: none; }
+#wf-comments-toggle { display: none; }
+html.wf-js #wf-comments-toggle { display: block; position: fixed; right: 12px; bottom: 12px; z-index: 40; background: rgba(255,255,255,0.85); border: 1px solid #ddd; border-radius: 50%; width: 34px; height: 34px; padding: 0; color: #999; cursor: pointer; opacity: 0.6; line-height: 0; }
+html.wf-js #wf-comments-toggle svg { margin: 7px 0 0 0; }
+html.wf-js #wf-comments-toggle:hover, html.wf-js #wf-comments-toggle:focus-visible { opacity: 1; color: #333; }
+#wf-comments-toggle .wf-toggle-slash { display: none; }
+html.wf-comments-off #wf-comments-toggle .wf-toggle-slash { display: inline; }
+html.wf-sheet-open #wf-comments-toggle { display: none; }
+@media print { #wf-comments-toggle, #wf-thread, #wf-sel-btn, #wf-para-btn { display: none !important; } mark.wf-annot { background: none; } mark.wf-annot::after { display: none; } }
+/* Clean reading: no trace of comments. */
+html.wf-comments-off #comments, html.wf-comments-off #wf-thread, html.wf-comments-off #wf-sel-btn, html.wf-comments-off #wf-para-btn { display: none !important; }
+html.wf-comments-off mark.wf-annot { background: none; cursor: auto; }
+html.wf-comments-off mark.wf-annot::after { display: none; }
+</style>
 {{end}}
