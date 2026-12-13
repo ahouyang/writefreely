@@ -81,7 +81,7 @@
 <script>(function(h){h.className+=' wf-js';try{if(localStorage.getItem('wf-comments')==='off')h.className+=' wf-comments-off'}catch(e){}})(document.documentElement);</script>
 <style type="text/css">
 mark.wf-annot { background: rgba(255, 200, 0, 0.22); color: inherit; cursor: pointer; border-radius: 2px; transition: background 0.2s; }
-mark.wf-annot.wf-active, mark.wf-annot:hover { background: rgba(255, 190, 0, 0.42); }
+mark.wf-annot.wf-annot-active, mark.wf-annot:hover { background: rgba(255, 190, 0, 0.42); }
 mark.wf-annot.wf-annot-end::after { content: attr(data-count); display: inline-block; font: bold 0.62em/1.5 "Open Sans", "Segoe UI", Tahoma, Arial, sans-serif; color: #fff; background: #d4a100; border-radius: 0.8em; padding: 0 0.45em; margin-left: 0.2em; vertical-align: super; user-select: none; -webkit-user-select: none; }
 mark.wf-annot.wf-flash { animation: wf-flash 1.5s ease-out; }
 @keyframes wf-flash { 0%, 30% { background: rgba(255, 170, 0, 0.8); } 100% { background: rgba(255, 200, 0, 0.22); } }
@@ -121,7 +121,7 @@ html.wf-sheet-open #wf-comments-toggle { display: none; }
 @media print { #wf-comments-toggle, #wf-thread, #wf-sel-btn, #wf-para-btn { display: none !important; } mark.wf-annot { background: none; } mark.wf-annot::after { display: none; } }
 /* Clean reading: no trace of comments. */
 html.wf-comments-off #comments, html.wf-comments-off #wf-thread, html.wf-comments-off #wf-sel-btn, html.wf-comments-off #wf-para-btn { display: none !important; }
-html.wf-comments-off mark.wf-annot { background: none; cursor: auto; }
+html.wf-comments-off mark.wf-annot, html.wf-comments-off mark.wf-annot:hover, html.wf-comments-off mark.wf-annot.wf-annot-active { background: none; cursor: auto; animation: none; }
 html.wf-comments-off mark.wf-annot::after { display: none; }
 </style>
 {{end}}

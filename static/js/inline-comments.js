@@ -384,7 +384,7 @@
 		panel.hidden = true;
 		panel.innerHTML = '';
 		if (openThread && openThread.marks) {
-			for (var i = 0; i < openThread.marks.length; i++) openThread.marks[i].classList.remove('wf-active');
+			for (var i = 0; i < openThread.marks.length; i++) openThread.marks[i].classList.remove('wf-annot-active');
 		}
 		openThread = null;
 		html.classList.remove('wf-sheet-open');
@@ -446,7 +446,7 @@
 			return closeThread();
 		}
 
-		if (t.marks) for (var m = 0; m < t.marks.length; m++) t.marks[m].classList.add('wf-active');
+		if (t.marks) for (var m = 0; m < t.marks.length; m++) t.marks[m].classList.add('wf-annot-active');
 
 		panel.hidden = false;
 		if (wideLayout()) {
