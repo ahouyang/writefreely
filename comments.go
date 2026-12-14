@@ -37,6 +37,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // New York time zone data, whatever the image has installed
 	"unicode"
 	"unicode/utf8"
 
@@ -110,7 +111,19 @@ type CommentView struct {
 	Token     string // for this comment's edit/delete forms
 }
 
-func (c CommentView) DisplayDate() string { return c.Created.UTC().Format(commentDisplayFormat) + " UTC" }
+// commentZone is the time zone comment dates are shown in: everyone on this instance lives in New
+// York. Stored times stay UTC; the <time datetime> attribute stays UTC (RFC 3339).
+var commentZone = func() *time.Location {
+	if loc, err := time.LoadLocation("America/New_York"); err == nil {
+		return loc
+	}
+	return time.UTC
+}()
+
+// DisplayDate is e.g. "December 13, 2026 at 7:46 PM EST" (EDT in summer).
+func (c CommentView) DisplayDate() string {
+	return c.Created.In(commentZone).Format(commentDisplayFormat + " MST")
+}
 func (c CommentView) Created8601() string { return c.Created.UTC().Format(time.RFC3339) }
 func (c CommentView) Edited() bool        { return c.Updated.Valid }
 
