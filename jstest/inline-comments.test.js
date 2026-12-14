@@ -239,6 +239,20 @@ test('thread panel: the quote, the comments and a reply form carrying the anchor
 	assert.strictEqual(f.querySelector('input[type=submit]').value, 'Reply');
 });
 
+test('resize (a phone keyboard opening) keeps the focused textarea and what was typed', async () => {
+	const orig = await page(ORIGINAL, []);
+	const a = select(orig, 'the sea was rough');
+	const dom = await page(ORIGINAL, [{ anchor: a, body: 'first' }]);
+	const w = dom.window, api = w.WFInlineComments, st = api._state();
+	api.showThread(threadFor(dom, 1), true);
+	const ta = st.panel.querySelector('textarea');
+	ta.value = 'half a thought';
+	w.dispatchEvent(new w.Event('resize'));
+	assert.strictEqual(st.panel.querySelector('textarea'), ta, 'same textarea, not a rebuilt one');
+	assert.strictEqual(ta.value, 'half a thought');
+	assert.strictEqual(st.panel.hidden, false);
+});
+
 test('clean reading: off hides and skips highlights, remembered per browser', async () => {
 	const orig = await page(ORIGINAL, []);
 	const a = select(orig, 'the sea was rough');

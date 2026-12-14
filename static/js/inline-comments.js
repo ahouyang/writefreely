@@ -395,7 +395,26 @@
 		return r.right + 24 + 280 <= doc.documentElement.clientWidth - 8;
 	}
 
-	// Open the thread for t (an existing thread, or a new anchor with no comments yet).
+	// Margin beside the passage on wide screens, bottom sheet otherwise. Only moves the panel:
+	// rebuilding it would throw away the textarea (and whatever was typed in it).
+	function placePanel(t) {
+		if (wideLayout()) {
+			panel.className = 'wf-margin';
+			html.classList.remove('wf-sheet-open');
+			var cr = content.getBoundingClientRect();
+			var top = t.marks && t.marks.length ? t.marks[0].getBoundingClientRect().top : blocks[t.block].getBoundingClientRect().top;
+			var left = cr.right + 24;
+			panel.style.top = (top + root.pageYOffset - 8) + 'px';
+			panel.style.left = (left + root.pageXOffset) + 'px';
+			panel.style.width = Math.min(360, doc.documentElement.clientWidth - left - 16) + 'px';
+		} else {
+			panel.className = 'wf-sheet';
+			panel.style.top = panel.style.left = panel.style.width = '';
+			html.classList.add('wf-sheet-open');
+		}
+	}
+
+		// Open the thread for t (an existing thread, or a new anchor with no comments yet).
 	function showThread(t, focus) {
 		if (isOff()) return;
 		closeThread();
@@ -449,19 +468,7 @@
 		if (t.marks) for (var m = 0; m < t.marks.length; m++) t.marks[m].classList.add('wf-annot-active');
 
 		panel.hidden = false;
-		if (wideLayout()) {
-			panel.className = 'wf-margin';
-			var cr = content.getBoundingClientRect();
-			var top = t.marks && t.marks.length ? t.marks[0].getBoundingClientRect().top : blocks[t.block].getBoundingClientRect().top;
-			var left = cr.right + 24;
-			panel.style.top = (top + root.pageYOffset - 8) + 'px';
-			panel.style.left = (left + root.pageXOffset) + 'px';
-			panel.style.width = Math.min(360, doc.documentElement.clientWidth - left - 16) + 'px';
-		} else {
-			panel.className = 'wf-sheet';
-			panel.style.top = panel.style.left = panel.style.width = '';
-			html.classList.add('wf-sheet-open');
-		}
+		placePanel(t);
 		if (focus && cfg.canComment) {
 			var area = panel.querySelector('textarea');
 			if (area) area.focus({ preventScroll: true });
@@ -695,8 +702,10 @@
 			});
 		}
 
+		// Phones fire resize when the keyboard opens. Rebuilding the panel here used to replace the
+		// focused textarea, which closed the keyboard again straight away; just move it instead.
 		root.addEventListener('resize', function () {
-			if (openThread && !panel.hidden) showThread(openThread, false);
+			if (openThread && !panel.hidden) placePanel(openThread);
 		});
 
 		// Back from posting a passage comment (…#comment-N): show it beside its passage.
