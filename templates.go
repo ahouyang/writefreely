@@ -42,6 +42,7 @@ var (
 		"hasPrefix":   strings.HasPrefix,
 		"hasSuffix":   strings.HasSuffix,
 		"dict":        dict,
+		"asset":       assetURL,
 	}
 )
 
@@ -135,6 +136,7 @@ func missingDirError(name, dir string, err error) error {
 // InitTemplates loads all template files from the configured parent dir.
 func InitTemplates(cfg *config.Config) error {
 	log.Info("Loading templates...")
+	assetRoot = filepath.Join(cfg.Server.StaticParentDir, staticDir)
 	templatesPath := filepath.Join(cfg.Server.TemplatesParentDir, templatesDir)
 	tmplFiles, err := os.ReadDir(templatesPath)
 	if err != nil {
