@@ -395,6 +395,20 @@
 		return r.right + 24 + 280 <= doc.documentElement.clientWidth - 8;
 	}
 
+	// Phones: the sheet is fixed to the bottom of the layout viewport, which iOS doesn't shrink when
+	// the keyboard opens, so the keyboard covered the textarea. Lift the sheet by the part of the
+	// screen the keyboard takes (layout height minus the visible viewport), cap its height to what's
+	// left, and keep the textarea in view inside it.
+	function fitSheet() {
+		var vv = root.visualViewport;
+		if (!panel || panel.hidden || panel.className !== 'wf-sheet' || !vv) return;
+		var covered = Math.max(0, root.innerHeight - vv.height - vv.offsetTop);
+		panel.style.bottom = covered ? covered + 'px' : '';
+		panel.style.maxHeight = covered ? Math.floor(vv.height * 0.85) + 'px' : '';
+		var area = doc.activeElement;
+		if (area && area.nodeName === 'TEXTAREA' && panel.contains(area)) panel.scrollTop = panel.scrollHeight;
+	}
+
 	// Margin beside the passage on wide screens, bottom sheet otherwise. Only moves the panel:
 	// rebuilding it would throw away the textarea (and whatever was typed in it).
 	function placePanel(t) {
@@ -407,10 +421,12 @@
 			panel.style.top = (top + root.pageYOffset - 8) + 'px';
 			panel.style.left = (left + root.pageXOffset) + 'px';
 			panel.style.width = Math.min(360, doc.documentElement.clientWidth - left - 16) + 'px';
+			panel.style.bottom = panel.style.maxHeight = '';
 		} else {
 			panel.className = 'wf-sheet';
 			panel.style.top = panel.style.left = panel.style.width = '';
 			html.classList.add('wf-sheet-open');
+			fitSheet();
 		}
 	}
 
@@ -708,13 +724,28 @@
 			if (openThread && !panel.hidden) placePanel(openThread);
 		});
 
-		// Back from posting a passage comment (…#comment-N): show it beside its passage.
-		var m = /^#comment-(\d+)$/.exec(root.location.hash);
-		if (m && threadOf[m[1]] && !isOff()) {
-			var th = threadOf[m[1]];
+		// Keep the bottom sheet above the on-screen keyboard (see fitSheet).
+		if (root.visualViewport) {
+			root.visualViewport.addEventListener('resize', fitSheet);
+			root.visualViewport.addEventListener('scroll', fitSheet);
+		}
+		panel.addEventListener('focusin', function (e) {
+			if (e.target.nodeName === 'TEXTAREA') setTimeout(fitSheet, 300); // after the keyboard is up
+		});
+
+		// Back from posting a passage comment (…#passage-comment-N; older links …#comment-N): scroll to
+		// the passage and flash it. Wide screens also open its thread in the margin; phones don't, the
+		// sheet would cover the passage you've just commented on.
+		var m = /^#(passage-)?comment-(\d+)$/.exec(root.location.hash);
+		if (m && threadOf[m[2]] && !isOff()) {
+			var th = threadOf[m[2]];
 			th.marks[0].scrollIntoView({ block: 'center' });
-			showThread(th, false);
+			if (wideLayout()) showThread(th, false);
 			flash(th);
+			if (m[1] && root.history && root.history.replaceState) {
+				// Drop the fragment so a reload doesn't do this again.
+				root.history.replaceState(null, '', root.location.pathname + root.location.search);
+			}
 		}
 
 		api._state = function () { return { blocks: blocks, texts: texts, threads: threads, panel: panel, selBtn: selBtn, paraBtn: paraBtn }; };

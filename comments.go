@@ -570,6 +570,11 @@ func handleCreateComment(app *App, u *User, w http.ResponseWriter, r *http.Reque
 		log.Error("Unable to save comment: %v", err)
 		return impart.HTTPError{Status: http.StatusInternalServerError, Message: "Couldn't save your comment."}
 	}
+	if anchor != nil {
+		// No element has this id, so the browser doesn't jump down to the comment list; the page's
+		// script scrolls to the passage instead (static/js/inline-comments.js).
+		return backTo(r, fmt.Sprintf("#passage-comment-%d", id))
+	}
 	return backTo(r, fmt.Sprintf("#comment-%d", id))
 }
 

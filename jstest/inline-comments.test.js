@@ -45,8 +45,9 @@ async function page(postHTML, comments, opts) {
 <article id="post-body"><h2 id="title">Title</h2><div class="e-content">${postHTML}</div></article>
 <button type="button" id="wf-comments-toggle" aria-pressed="true"></button>
 <section id="comments" data-post="abc123" data-can-comment data-token="tok" data-return="/blog/post">${list}</section>
-</body></html>`, { url: 'http://wf.test/blog/post', runScripts: 'outside-only', pretendToBeVisual: true });
+</body></html>`, { url: 'http://wf.test/blog/post' + (opts.hash || ''), runScripts: 'outside-only', pretendToBeVisual: true });
 	if (opts.off) dom.window.localStorage.setItem('wf-comments', 'off');
+	if (opts.viewport) dom.window.visualViewport = opts.viewport(dom.window);
 	dom.window.Element.prototype.scrollIntoView = function () {};
 	dom.window.eval(SRC);
 	if (dom.window.document.readyState === 'loading') {
@@ -251,6 +252,40 @@ test('resize (a phone keyboard opening) keeps the focused textarea and what was 
 	assert.strictEqual(st.panel.querySelector('textarea'), ta, 'same textarea, not a rebuilt one');
 	assert.strictEqual(ta.value, 'half a thought');
 	assert.strictEqual(st.panel.hidden, false);
+});
+
+test('back from posting a passage comment: no jump to the list, no sheet on phones, passage flashed', async () => {
+	const orig = await page(ORIGINAL, []);
+	const a = select(orig, 'the sea was rough');
+	const dom = await page(ORIGINAL, [{ anchor: a }], { hash: '#passage-comment-1' });
+	const w = dom.window, st = w.WFInlineComments._state();
+	assert.strictEqual(w.document.getElementById('passage-comment-1'), null, 'no element for the browser to jump to');
+	assert.strictEqual(st.panel.hidden, true, 'no sheet over the passage');
+	assert.ok(w.document.querySelector('mark.wf-annot.wf-flash'), 'passage flashed');
+	assert.strictEqual(w.location.hash, '', 'fragment dropped');
+});
+
+test('the sheet sits above the on-screen keyboard (visualViewport)', async () => {
+	const orig = await page(ORIGINAL, []);
+	const a = select(orig, 'the sea was rough');
+	let vv;
+	const dom = await page(ORIGINAL, [{ anchor: a }], {
+		viewport: (w) => {
+			vv = new w.EventTarget();
+			vv.height = w.innerHeight - 300; // keyboard up: 300px of the layout viewport covered
+			vv.offsetTop = 0;
+			return vv;
+		},
+	});
+	const w = dom.window, api = w.WFInlineComments, st = api._state();
+	api.showThread(threadFor(dom, 1), true);
+	assert.strictEqual(st.panel.className, 'wf-sheet');
+	assert.strictEqual(st.panel.style.bottom, '300px');
+	assert.strictEqual(st.panel.style.maxHeight, Math.floor(vv.height * 0.85) + 'px');
+	vv.height = w.innerHeight; // keyboard down
+	vv.dispatchEvent(new w.Event('resize'));
+	assert.strictEqual(st.panel.style.bottom, '');
+	assert.strictEqual(st.panel.style.maxHeight, '');
 });
 
 test('clean reading: off hides and skips highlights, remembered per browser', async () => {

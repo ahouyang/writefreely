@@ -240,13 +240,18 @@ func TestCreateCommentHandlerAnchors(t *testing.T) {
 	err := post(reader, "pubpost", url.Values{"body": {"Nice"}, "anchor_quote": {"lighthouse was dark that night"},
 		"anchor_prefix": {"The "}, "anchor_suffix": {". Second"}, "anchor_block": {"0"}})
 	wantStatus(t, err, 302, "passage comment")
-	if he, _ := err.(impart.HTTPError); !strings.HasPrefix(he.Message, "/pub/post#comment-") {
+	// Back to the passage, not the comment list (no element has this id, so the browser doesn't jump).
+	if he, _ := err.(impart.HTTPError); !strings.HasPrefix(he.Message, "/pub/post#passage-comment-") {
 		t.Errorf("redirect: %q", he.Message)
 	}
 	// On the blog's signature, which readers see under the post.
 	wantStatus(t, post(reader, "pubpost", url.Values{"body": {"Sig"}, "anchor_quote": {"Signed, Author"}}), 302, "signature passage")
-	// A whole-post comment, unchanged.
-	wantStatus(t, post(reader, "pubpost", url.Values{"body": {"Whole"}}), 302, "whole-post comment")
+	// A whole-post comment, unchanged: back to it in the list.
+	err = post(reader, "pubpost", url.Values{"body": {"Whole"}})
+	wantStatus(t, err, 302, "whole-post comment")
+	if he, _ := err.(impart.HTTPError); !strings.HasPrefix(he.Message, "/pub/post#comment-") {
+		t.Errorf("whole-post redirect: %q", he.Message)
+	}
 
 	// Rejected: a quote that isn't in the post, an over-long quote, an empty body, a bad token.
 	wantStatus(t, post(reader, "pubpost", url.Values{"body": {"x"}, "anchor_quote": {"the lighthouse was bright"}}), 400, "quote not in post")
