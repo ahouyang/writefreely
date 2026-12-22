@@ -395,18 +395,35 @@
 		return r.right + 24 + 280 <= doc.documentElement.clientWidth - 8;
 	}
 
-	// Phones: the sheet is fixed to the bottom of the layout viewport, which iOS doesn't shrink when
-	// the keyboard opens, so the keyboard covered the textarea. Lift the sheet by the part of the
-	// screen the keyboard takes (layout height minus the visible viewport), cap its height to what's
-	// left, and keep the textarea in view inside it.
+	// Phones: while someone is typing in the sheet and the on-screen keyboard is up, pin the sheet
+	// to the bottom of the visible area. iOS doesn't shrink the layout viewport for the keyboard, so
+	// the normal fixed bottom:0 sheet sits behind it. In that state the sheet is placed in page
+	// coordinates (absolute, top = bottom of the visual viewport minus its height), which behaves
+	// the same in every browser, and it's re-placed on every viewport resize and scroll. At any other
+	// time (no keyboard, pinch-zoomed, not typing) the sheet is left to the stylesheet: fixed at the
+	// bottom of the screen.
+	var KEYBOARD_MIN = 150; // px of the screen the keyboard must take before we treat it as open
+
+	function keyboardOpen() {
+		var vv = root.visualViewport, area = doc.activeElement;
+		if (!vv || !area || area.nodeName !== 'TEXTAREA' || !panel.contains(area)) return false;
+		if (vv.scale && Math.abs(vv.scale - 1) > 0.01) return false; // pinch-zoomed: leave it alone
+		return root.innerHeight - vv.height > KEYBOARD_MIN;
+	}
+
 	function fitSheet() {
+		if (!panel || panel.hidden || panel.className.indexOf('wf-sheet') !== 0) return;
 		var vv = root.visualViewport;
-		if (!panel || panel.hidden || panel.className !== 'wf-sheet' || !vv) return;
-		var covered = Math.max(0, root.innerHeight - vv.height - vv.offsetTop);
-		panel.style.bottom = covered ? covered + 'px' : '';
-		panel.style.maxHeight = covered ? Math.floor(vv.height * 0.85) + 'px' : '';
-		var area = doc.activeElement;
-		if (area && area.nodeName === 'TEXTAREA' && panel.contains(area)) panel.scrollTop = panel.scrollHeight;
+		if (!keyboardOpen()) {
+			panel.className = 'wf-sheet';
+			panel.style.top = panel.style.maxHeight = '';
+			return;
+		}
+		panel.className = 'wf-sheet wf-sheet-kb';
+		panel.style.maxHeight = Math.floor(vv.height * 0.85) + 'px';
+		var pageTop = vv.pageTop != null ? vv.pageTop : root.pageYOffset + vv.offsetTop;
+		panel.style.top = Math.round(pageTop + vv.height - panel.offsetHeight) + 'px';
+		panel.scrollTop = panel.scrollHeight; // keep the textarea (at the end of the sheet) in view
 	}
 
 	// Margin beside the passage on wide screens, bottom sheet otherwise. Only moves the panel:
@@ -421,7 +438,7 @@
 			panel.style.top = (top + root.pageYOffset - 8) + 'px';
 			panel.style.left = (left + root.pageXOffset) + 'px';
 			panel.style.width = Math.min(360, doc.documentElement.clientWidth - left - 16) + 'px';
-			panel.style.bottom = panel.style.maxHeight = '';
+			panel.style.maxHeight = '';
 		} else {
 			panel.className = 'wf-sheet';
 			panel.style.top = panel.style.left = panel.style.width = '';
@@ -724,14 +741,14 @@
 			if (openThread && !panel.hidden) placePanel(openThread);
 		});
 
-		// Keep the bottom sheet above the on-screen keyboard (see fitSheet).
+		// Keep the bottom sheet above the on-screen keyboard while typing (see fitSheet).
 		if (root.visualViewport) {
 			root.visualViewport.addEventListener('resize', fitSheet);
 			root.visualViewport.addEventListener('scroll', fitSheet);
 		}
-		panel.addEventListener('focusin', function (e) {
-			if (e.target.nodeName === 'TEXTAREA') setTimeout(fitSheet, 300); // after the keyboard is up
-		});
+		root.addEventListener('scroll', fitSheet, { passive: true });
+		panel.addEventListener('focusin', function () { setTimeout(fitSheet, 300); }); // keyboard up by then
+		panel.addEventListener('focusout', function () { setTimeout(fitSheet, 0); });
 
 		// Back from posting a passage comment (…#passage-comment-N; older links …#comment-N): scroll to
 		// the passage and flash it. Wide screens also open its thread in the margin; phones don't, the

@@ -265,26 +265,42 @@ test('back from posting a passage comment: no jump to the list, no sheet on phon
 	assert.strictEqual(w.location.hash, '', 'fragment dropped');
 });
 
-test('the sheet sits above the on-screen keyboard (visualViewport)', async () => {
+test('the sheet goes above the on-screen keyboard only while typing in it', async () => {
 	const orig = await page(ORIGINAL, []);
 	const a = select(orig, 'the sea was rough');
 	let vv;
 	const dom = await page(ORIGINAL, [{ anchor: a }], {
 		viewport: (w) => {
 			vv = new w.EventTarget();
-			vv.height = w.innerHeight - 300; // keyboard up: 300px of the layout viewport covered
+			vv.height = w.innerHeight - 300; // 300px of the screen covered (keyboard, or toolbars)
 			vv.offsetTop = 0;
+			vv.pageTop = 1000;
+			vv.scale = 1;
 			return vv;
 		},
 	});
 	const w = dom.window, api = w.WFInlineComments, st = api._state();
-	api.showThread(threadFor(dom, 1), true);
+	api.showThread(threadFor(dom, 1), false);
+	// Not typing: left to the stylesheet (fixed to the bottom of the screen), whatever the viewport says.
 	assert.strictEqual(st.panel.className, 'wf-sheet');
-	assert.strictEqual(st.panel.style.bottom, '300px');
-	assert.strictEqual(st.panel.style.maxHeight, Math.floor(vv.height * 0.85) + 'px');
-	vv.height = w.innerHeight; // keyboard down
+	assert.strictEqual(st.panel.style.top, '');
+	// Typing with the keyboard up: placed in page coordinates at the bottom of the visible area.
+	const ta = st.panel.querySelector('textarea');
+	ta.focus();
 	vv.dispatchEvent(new w.Event('resize'));
-	assert.strictEqual(st.panel.style.bottom, '');
+	assert.strictEqual(st.panel.className, 'wf-sheet wf-sheet-kb');
+	assert.strictEqual(st.panel.style.top, (1000 + vv.height - st.panel.offsetHeight) + 'px');
+	assert.strictEqual(st.panel.style.maxHeight, Math.floor(vv.height * 0.85) + 'px');
+	// Pinch-zoomed: leave it alone.
+	vv.scale = 2;
+	vv.dispatchEvent(new w.Event('scroll'));
+	assert.strictEqual(st.panel.className, 'wf-sheet');
+	vv.scale = 1;
+	// Keyboard down again: back to the stylesheet.
+	vv.height = w.innerHeight;
+	vv.dispatchEvent(new w.Event('resize'));
+	assert.strictEqual(st.panel.className, 'wf-sheet');
+	assert.strictEqual(st.panel.style.top, '');
 	assert.strictEqual(st.panel.style.maxHeight, '');
 });
 
